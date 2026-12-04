@@ -1,1 +1,5 @@
 package-as: WowauditCompanion
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown

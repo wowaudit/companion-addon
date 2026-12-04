@@ -19,6 +19,51 @@ jobs:
         with:
           fetch-depth: 0
 
+      # The packager treats a tag as the CurseForge/Wago version. A tag whose name
+      # contains "alpha" is uploaded as an alpha; any other tag is a release.
+      # These tags are local to the runner and are not pushed.
+      - name: Set release version and changelog
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          parse_version() {
+            sed -n 's/^## Version:[[:space:]]*//p' | head -n1 | tr -d '\r[:space:]'
+          }
+
+          version=$(parse_version < WowauditCompanion.toc)
+          if [ -z "$version" ]; then
+            echo "WowauditCompanion.toc is missing ## Version" >&2
+            exit 1
+          fi
+          version=${version#v}
+          version=${version#V}
+          git log -1 --format=%B > CHANGELOG.md
+
+          if [ "$REF_TYPE" = "tag" ]; then
+            echo "Tag push; packager uses the pushed tag"
+            exit 0
+          fi
+
+          previous=""
+          zero=0000000000000000000000000000000000000000
+          if [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "$zero" ] && git cat-file -e "${BEFORE_SHA}:WowauditCompanion.toc" 2>/dev/null; then
+            previous=$(git show "${BEFORE_SHA}:WowauditCompanion.toc" | parse_version)
+            previous=${previous#v}
+            previous=${previous#V}
+          fi
+
+          if [ -n "$previous" ] && [ "$previous" = "$version" ]; then
+            short=$(git rev-parse --short=7 HEAD)
+            tag="v${version}-alpha-${short}"
+            git tag -f "$tag"
+            echo "TOC version unchanged (${version}); uploading as alpha ${tag}"
+          else
+            tag="v${version}"
+            git tag -f "$tag"
+            echo "TOC version changed (${previous:-none} -> ${version}); uploading as release ${tag}"
+          fi
+
       - uses: BigWigsMods/packager@v2
         with:
           pkgmeta: .pkgmeta
