@@ -22,7 +22,14 @@ jobs:
       # The packager treats a tag as the CurseForge/Wago version. A tag whose name
       # contains "alpha" is uploaded as an alpha; any other tag is a release.
       # These tags are local to the runner and are not pushed.
+      #
+      # On a branch push, BigWigsMods/packager exits 0 without uploading when any
+      # tag points at HEAD ("Found future tag, not packaging."). That guard is
+      # there so a commit pushed together with a tag is packaged only by the tag
+      # workflow. A tag created in this job trips the same guard, so the packager
+      # step below hides it only for tags this job created.
       - name: Set release version and changelog
+        id: version
         env:
           BEFORE_SHA: ${{ github.event.before }}
           REF_TYPE: ${{ github.ref_type }}
@@ -42,6 +49,13 @@ jobs:
 
           if [ "$REF_TYPE" = "tag" ]; then
             echo "Tag push; packager uses the pushed tag"
+            echo "override_event=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ -n "$(git tag --points-at HEAD)" ]; then
+            echo "HEAD is already tagged; leaving packaging to the tag workflow"
+            echo "override_event=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -63,7 +77,10 @@ jobs:
             git tag -f "$tag"
             echo "TOC version changed (${previous:-none} -> ${version}); uploading as release ${tag}"
           fi
+          echo "override_event=true" >> "$GITHUB_OUTPUT"
 
       - uses: BigWigsMods/packager@v2
+        env:
+          GITHUB_EVENT_NAME: ${{ steps.version.outputs.override_event == 'true' && 'workflow_dispatch' || github.event_name }}
         with:
           pkgmeta: .pkgmeta
